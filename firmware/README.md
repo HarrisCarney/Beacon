@@ -35,6 +35,10 @@ Arduino IDE → Tools:
 Libraries: LVGL 9.6.0 and GFX Library for Arduino 1.6.8. Copy `lv_conf.h` into
 your Arduino `libraries/` folder, next to the `lvgl` folder (not inside it).
 
+`CallDisplay/partitions.csv` keeps the memory layout the display was first set
+up with. Newer esp32 cores moved the Zigbee storage, and uploading with their
+layout would make the display forget its pairing, so leave that file in place.
+
 ## Pairing
 
 Put ZHA in "add device" mode, then power the display. To reset it and pair
@@ -45,8 +49,13 @@ again, hold the **BOOT** button for 3 seconds.
 The **On call** switch overrides everything with the call screen. Otherwise the
 **Screen** number picks one: 0 Clock, 1 Value, 2 Focus, 3 Away, 4 Dark.
 
-Text can only use the four built-in Montserrat sizes (14, 20, 28, 48) and basic
-characters plus `°` and `•`, unless you add a font.
+Once Home Assistant has sent a **Value**, Clock shows it under the time.
+
+Text is set in Inter at 14, 20 and 52 px, with basic characters plus `°` (and `•`
+at 14 and 20). The call timer has its own 24 px digits. The fonts and icons are in
+`CallDisplay/src/`; each font file starts with the `lv_font_conv` command that made
+it, for adding sizes or characters. Inter is under the SIL Open Font License
+(`Inter-OFL.txt`).
 
 ## Soldering
 

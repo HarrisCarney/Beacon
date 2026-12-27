@@ -10,9 +10,11 @@
 
   Idle screens (built in buildScreens(); add your own the same way):
     0 Clock   1 Value   2 Focus   3 Away   4 Dark
+  Once a Value has arrived, Clock shows it too, under the time.
 
-  The UI is LVGL 9: each screen is a tree of widgets (labels, arcs, boxes) with
-  CSS-like style properties, and screens cross-fade when they change.
+  The UI is LVGL 9: each screen is a tree of widgets (labels, icons, boxes) with
+  CSS-like style properties, and screens cross-fade when they change. The fonts
+  and icons are in src/.
 
   Arduino IDE -> Tools:
     Board:             XIAO_ESP32C6           (esp32 core by Espressif, 3.x)
@@ -35,10 +37,11 @@
 #include <lvgl.h>
 #include <sys/time.h>
 #include <time.h>
+#include "src/assets.h"
 
 // ======================= YOUR SETTINGS =======================
 const char *TZ_INFO     = "CST6CDT,M3.2.0,M11.1.0";  // US Central (POSIX TZ string)
-const char *VALUE_LABEL = "OUTSIDE";                  // caption on the Value screen
+const char *VALUE_LABEL = "Outside";                  // caption for the value
 const char *VALUE_UNIT  = "\xC2\xB0" "F";             // "°F"
 const int   VALUE_DECIMALS = 0;
 // =============================================================
@@ -105,13 +108,14 @@ void lvFlush(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 // ---------------------------------------------------------------- UI building blocks
 #define HEX(c) lv_color_hex(c)
 
-lv_obj_t *newScreen(uint32_t bgTop, uint32_t bgBottom) {
+const uint32_t WHITE = 0xFFFFFF, GREY = 0x9E9E9E, RED = 0xFF4552, DARK_RED = 0x701820,
+               GREEN = 0x45D480, BLUE = 0x5C8FFF, PURPLE = 0xA08CFF, AMBER = 0xFFB340;
+
+lv_obj_t *newScreen() {
   lv_obj_t *s = lv_obj_create(NULL);
   lv_obj_remove_flag(s, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
-  lv_obj_set_style_bg_color(s, HEX(bgTop), 0);
-  lv_obj_set_style_bg_grad_color(s, HEX(bgBottom), 0);
-  lv_obj_set_style_bg_grad_dir(s, LV_GRAD_DIR_VER, 0);
+  lv_obj_set_style_bg_color(s, HEX(0x000000), 0);
   return s;
 }
 
@@ -130,88 +134,104 @@ lv_obj_t *addRing(lv_obj_t *parent, uint32_t color, int width) {
   return a;
 }
 
+// Centered text. `baseline` is how far down the screen the letters stand, in pixels.
 lv_obj_t *addLabel(lv_obj_t *parent, const char *text, const lv_font_t *font,
-                   uint32_t color, int y, int letterSpace = 0) {
+                   uint32_t color, int baseline, int letterSpace = 0) {
   lv_obj_t *l = lv_label_create(parent);
   lv_label_set_text(l, text);
   lv_obj_set_style_text_font(l, font, 0);
   lv_obj_set_style_text_color(l, HEX(color), 0);
   lv_obj_set_style_text_letter_space(l, letterSpace, 0);
-  lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
+  lv_obj_align(l, LV_ALIGN_TOP_MID, 0, baseline - (font->line_height - font->base_line));
   return l;
 }
 
-lv_obj_t *addBox(lv_obj_t *parent, int w, int h, int radius, uint32_t color, int x, int y) {
-  lv_obj_t *o = lv_obj_create(parent);
-  lv_obj_remove_style_all(o);
-  lv_obj_set_size(o, w, h);
-  lv_obj_set_style_radius(o, radius, 0);
-  lv_obj_set_style_bg_color(o, HEX(color), 0);
-  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-  lv_obj_align(o, LV_ALIGN_CENTER, x, y);
-  return o;
+lv_obj_t *addBig(lv_obj_t *parent, const char *text, int baseline) {
+  return addLabel(parent, text, &inter_52, WHITE, baseline, -1);
+}
+lv_obj_t *addTitle(lv_obj_t *parent, const char *text, int baseline) {
+  return addLabel(parent, text, &inter_20, WHITE, baseline);
+}
+lv_obj_t *addSmall(lv_obj_t *parent, const char *text, int baseline, uint32_t color = GREY) {
+  return addLabel(parent, text, &inter_14, color, baseline);
+}
+
+lv_obj_t *addIcon(lv_obj_t *parent, const lv_image_dsc_t *icon, uint32_t color, int top) {
+  lv_obj_t *i = lv_image_create(parent);
+  lv_image_set_src(i, icon);
+  lv_obj_set_style_image_recolor(i, HEX(color), 0);
+  lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+  lv_obj_align(i, LV_ALIGN_TOP_MID, 0, top);
+  return i;
+}
+
+// Green dot and "Available"
+void addAvailable(lv_obj_t *parent, int baseline) {
+  const int DOT = 6, GAP = 6;
+  lv_obj_t *l = addSmall(parent, "Available", baseline, GREEN);
+  lv_obj_set_style_translate_x(l, (DOT + GAP) / 2, 0);
+  lv_obj_update_layout(l);
+  lv_obj_t *dot = lv_obj_create(parent);
+  lv_obj_remove_style_all(dot);
+  lv_obj_set_size(dot, DOT, DOT);
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(dot, HEX(GREEN), 0);
+  lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+  lv_obj_align(dot, LV_ALIGN_TOP_MID, -(lv_obj_get_width(l) + GAP) / 2, baseline - 8);
 }
 
 // ---------------------------------------------------------------- screens
 lv_obj_t *idleScreens[SCREEN_COUNT];
-lv_obj_t *callScreen, *statusScreen;
-lv_obj_t *clockTime, *clockDate, *valueText, *callTimer, *statusL1, *statusL2, *callRing;
+lv_obj_t *overviewScreen, *callScreen, *statusScreen;
+lv_obj_t *clockTime, *clockDate, *overTime, *overDate, *overValue, *valueText;
+lv_obj_t *callTimer, *statusL1, *statusL2, *callRing;
 
 void pulseRing(void *obj, int32_t v) {
-  lv_obj_set_style_arc_color((lv_obj_t *)obj, lv_color_mix(HEX(0xFF2E44), HEX(0x6E0E18), v), LV_PART_MAIN);
+  lv_obj_set_style_arc_color((lv_obj_t *)obj, lv_color_mix(HEX(RED), HEX(DARK_RED), v), LV_PART_MAIN);
 }
 
 void buildScreens() {
-  const uint32_t GREEN = 0x2BD97C, WHITE = 0xF4F6F8, MUTED = 0x8A93A0;
-
   // 0 Clock
-  lv_obj_t *s = idleScreens[SCR_CLOCK] = newScreen(0x1B2230, 0x0B0E13);
-  addRing(s, GREEN, 7);
-  addLabel(s, "AVAILABLE", &lv_font_montserrat_14, GREEN, -52, 3);
-  clockTime = addLabel(s, "--:--", &lv_font_montserrat_48, WHITE, -6);
-  clockDate = addLabel(s, "waiting for time", &lv_font_montserrat_20, MUTED, 36);
+  lv_obj_t *s = idleScreens[SCR_CLOCK] = newScreen();
+  addAvailable(s, 78);
+  clockTime = addBig(s, "--:--", 137);
+  clockDate = addSmall(s, "Waiting for time", 170);
+
+  // Takes the place of Clock once there is a value to show
+  s = overviewScreen = newScreen();
+  overDate = addSmall(s, "Waiting for time", 68);
+  overTime = addBig(s, "--:--", 124);
+  overValue = addSmall(s, "", 156, WHITE);
+  addAvailable(s, 181);
 
   // 1 Value
-  s = idleScreens[SCR_VALUE] = newScreen(0x0E1A33, 0x070B14);
-  addRing(s, 0x3A7BE0, 7);
-  addLabel(s, VALUE_LABEL, &lv_font_montserrat_14, 0x9DB8E8, -52, 3);
-  valueText = addLabel(s, "--", &lv_font_montserrat_48, WHITE, -6);
-  addLabel(s, "AVAILABLE", &lv_font_montserrat_14, GREEN, 44, 3);
+  s = idleScreens[SCR_VALUE] = newScreen();
+  addSmall(s, VALUE_LABEL, 78);
+  valueText = addBig(s, "--", 137);
+  addAvailable(s, 170);
 
   // 2 Focus
-  s = idleScreens[SCR_FOCUS] = newScreen(0x2E1F00, 0x140D00);
-  addRing(s, 0xF0A014, 7);
-  addLabel(s, "FOCUSING", &lv_font_montserrat_28, WHITE, -10, 2);
-  addLabel(s, "knock if urgent", &lv_font_montserrat_14, 0xE8CFA0, 24);
+  s = idleScreens[SCR_FOCUS] = newScreen();
+  addIcon(s, &icon_moon_48, PURPLE, 62);
+  addTitle(s, "Focusing", 145);
+  addSmall(s, "Knock if urgent", 167);
 
   // 3 Away
-  s = idleScreens[SCR_AWAY] = newScreen(0x1A1A1E, 0x0C0C0E);
-  addRing(s, 0x6E6E78, 7);
-  addLabel(s, "AWAY", &lv_font_montserrat_28, WHITE, -10, 4);
-  addLabel(s, "back soon", &lv_font_montserrat_14, MUTED, 24);
+  s = idleScreens[SCR_AWAY] = newScreen();
+  addIcon(s, &icon_cup_48, AMBER, 62);
+  addTitle(s, "Away", 145);
+  addSmall(s, "Back soon", 167);
 
   // 4 Dark
-  idleScreens[SCR_DARK] = newScreen(0x000000, 0x000000);
+  idleScreens[SCR_DARK] = newScreen();
 
   // Call screen
-  callScreen = newScreen(0x2A0610, 0x12020A);
-  callRing = addRing(callScreen, 0xFF2E44, 9);
-  addBox(callScreen, 26, 42, 13, 0xFFFFFF, 0, -62);                // mic capsule
-  lv_obj_t *holder = lv_arc_create(callScreen);                    // U-shaped holder
-  lv_obj_set_size(holder, 46, 46);
-  lv_obj_align(holder, LV_ALIGN_CENTER, 0, -54);
-  lv_obj_set_style_pad_all(holder, 0, 0);
-  lv_arc_set_bg_angles(holder, 0, 180);
-  lv_obj_remove_style(holder, NULL, LV_PART_KNOB);
-  lv_obj_remove_flag(holder, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_set_style_arc_opa(holder, LV_OPA_TRANSP, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_width(holder, 4, LV_PART_MAIN);
-  lv_obj_set_style_arc_color(holder, HEX(0xFFFFFF), LV_PART_MAIN);
-  addBox(callScreen, 4, 10, 0, 0xFFFFFF, 0, -26);                  // stem
-  addBox(callScreen, 24, 4, 2, 0xFFFFFF, 0, -19);                  // base
-  addLabel(callScreen, "ON A CALL", &lv_font_montserrat_28, 0xFFFFFF, 12, 1);
-  addLabel(callScreen, "please don't disturb", &lv_font_montserrat_14, 0xFFB4BC, 40);
-  callTimer = addLabel(callScreen, "00:00", &lv_font_montserrat_20, 0xFFD6DA, 70);
+  callScreen = newScreen();
+  callRing = addRing(callScreen, RED, 4);
+  addIcon(callScreen, &icon_ball_40, RED, 50);
+  addTitle(callScreen, "On a call", 121);
+  addSmall(callScreen, "Do not disturb", 142);
+  callTimer = addLabel(callScreen, "00:00", &inter_24_digits, RED, 181);
 
   lv_anim_t a;
   lv_anim_init(&a);
@@ -225,9 +245,10 @@ void buildScreens() {
   lv_anim_start(&a);
 
   // Boot / pairing status
-  statusScreen = newScreen(0x000000, 0x000000);
-  statusL1 = addLabel(statusScreen, "Starting", &lv_font_montserrat_20, 0xFFFFFF, -10);
-  statusL2 = addLabel(statusScreen, "", &lv_font_montserrat_14, 0x9AA0A8, 18);
+  statusScreen = newScreen();
+  addIcon(statusScreen, &icon_ball_46, BLUE, 63);
+  statusL1 = addTitle(statusScreen, "Starting", 145);
+  statusL2 = addSmall(statusScreen, "", 167);
 }
 
 void showStatus(const char *l1, const char *l2) {
@@ -239,6 +260,11 @@ void showStatus(const char *l1, const char *l2) {
 
 void showScreen(lv_obj_t *s) {
   if (lv_screen_active() != s) lv_screen_load_anim(s, LV_SCREEN_LOAD_ANIM_FADE_IN, 250, 0, false);
+}
+
+lv_obj_t *idleScreen() {
+  if (screenId == SCR_CLOCK && !isnan(shownValue)) return overviewScreen;
+  return idleScreens[screenId];
 }
 
 // ---------------------------------------------------------------- live data
@@ -265,9 +291,11 @@ void updateLiveLabels() {
       lastMin = t.tm_min;
       int h12 = t.tm_hour % 12; if (h12 == 0) h12 = 12;
       lv_label_set_text_fmt(clockTime, "%d:%02d", h12, t.tm_min);
-      char buf[24];
-      strftime(buf, sizeof(buf), "%a, %b %d", &t);
-      lv_label_set_text(clockDate, buf);
+      lv_label_set_text_fmt(overTime, "%d:%02d", h12, t.tm_min);
+      char month[12];
+      strftime(month, sizeof(month), "%a, %b", &t);
+      lv_label_set_text_fmt(clockDate, "%s %d", month, t.tm_mday);
+      lv_label_set_text_fmt(overDate, "%s %d", month, t.tm_mday);
     }
   }
 
@@ -278,6 +306,12 @@ void updateLiveLabels() {
     if (isnan(v)) snprintf(buf, sizeof(buf), "--");
     else          snprintf(buf, sizeof(buf), "%.*f%s", VALUE_DECIMALS, v, VALUE_UNIT);
     lv_label_set_text(valueText, buf);
+
+    // "72°F outside": the caption reads on from the number, unless it's like "CO2"
+    char label[24];
+    snprintf(label, sizeof(label), "%s", VALUE_LABEL);
+    if (label[0] && islower((unsigned char)label[1])) label[0] = tolower((unsigned char)label[0]);
+    lv_label_set_text_fmt(overValue, "%s %s", buf, label);
   }
 
   if (inCall) {
@@ -297,7 +331,7 @@ void checkResetButton() {
   static uint32_t pressedAt = 0;
   if (digitalRead(BOOT_BUTTON) == LOW) {
     if (!pressedAt) pressedAt = millis();
-    else if (millis() - pressedAt > 3000) { showStatus("Resetting", "re-pair in Home Assistant"); Zigbee.factoryReset(); }
+    else if (millis() - pressedAt > 3000) { showStatus("Resetting", "Add in Home Assistant again"); Zigbee.factoryReset(); }
   } else {
     pressedAt = 0;
   }
@@ -318,7 +352,7 @@ void setup() {
   lv_display_set_flush_cb(disp, lvFlush);
   lv_display_set_buffers(disp, lvBuf1, lvBuf2, sizeof(lvBuf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
   buildScreens();
-  showStatus("Starting Zigbee", "");
+  showStatus("Starting", "");
 
   zbCall.setManufacturerAndModel("DIY", "CallDisplay");
   zbCall.setPowerSource(ZB_POWER_SOURCE_MAINS);
@@ -342,12 +376,12 @@ void setup() {
   Zigbee.addEndpoint(&zbValue);
 
   if (!Zigbee.begin(ZIGBEE_ROUTER)) {
-    showStatus("Zigbee failed", "restarting...");
+    showStatus("Zigbee failed", "Restarting");
     delay(3000);
     ESP.restart();
   }
 
-  showStatus("Pairing...", "add device in Home Assistant");
+  showStatus("Pairing", "Add in Home Assistant");
   while (!Zigbee.connected()) {
     checkResetButton();
     lv_timer_handler();
@@ -365,7 +399,7 @@ void loop() {
   if (millis() - lastTimeSyncMs > syncEvery) syncTimeFromCoordinator();
 
   updateLiveLabels();
-  showScreen(inCall ? callScreen : idleScreens[screenId]);
+  showScreen(inCall ? callScreen : idleScreen());
 
   lv_timer_handler();
   delay(5);
