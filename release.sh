@@ -102,7 +102,13 @@ for TARGET in \
     "$APP_PATH"
 do
     echo "    $(basename "$TARGET")"
-    codesign "${SIGN_FLAGS[@]}" "$TARGET"
+    # Only the app itself gets entitlements. Without this one, macOS refuses to let
+    # Beacon check browser tabs, and Google Meet calls are never detected.
+    if [ "$TARGET" = "$APP_PATH" ]; then
+        codesign "${SIGN_FLAGS[@]}" --entitlements "$ROOT/Beacon.entitlements" "$TARGET"
+    else
+        codesign "${SIGN_FLAGS[@]}" "$TARGET"
+    fi
 done
 
 echo "==> Verifying signature"
@@ -176,7 +182,7 @@ ITEM=$(cat <<ITEMEOF
         <title>Version ${VERSION}</title>
         <sparkle:version>${BUILD}</sparkle:version>
         <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
-        <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+        <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
         <pubDate>$(date -R)</pubDate>
         <enclosure
             url="${DOWNLOAD_URL}"

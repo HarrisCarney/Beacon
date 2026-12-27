@@ -1,39 +1,50 @@
 # Beacon
 
-A tiny macOS menu bar app that detects when you're on a call and reports it to
-Home Assistant, so you can drive an "on air" light, mute a smart speaker, or
-anything else off your call state.
+A macOS menu bar app that detects when you're on a Zoom, Slack or Google Meet
+call and reports it to Home Assistant, so you can drive an "on air" light, a desk
+display, or anything else off your call state.
+
+The round desk display that goes with it lives in [`firmware/`](firmware/README.md).
 
 ## How detection works
 
-Beacon watches a public Core Audio property,
-`kAudioDevicePropertyDeviceIsRunningSomewhere`, on the default input device.
-That flag flips the instant any app starts or stops using the microphone. No
-polling, and no microphone permission prompt — Beacon reads device *state*, never
-audio.
+Core Audio publishes an object for every process that uses audio, with a flag for
+"is using the microphone". Beacon watches those flags to see *which* app has the
+mic open. It never listens to audio, so there's no microphone permission prompt.
 
-Two things worth knowing:
+| Call | Counts when |
+|---|---|
+| Zoom | The Zoom app is using the mic, or a browser is and has a Zoom web client tab open |
+| Slack | The Slack app is using the mic, or a browser is and has a Slack tab open |
+| Google Meet | A browser is using the mic and has a meeting tab open (not just the Meet home page) |
 
-- **It fires for any mic use**, not just calls: dictation, Voice Memos, and
-  QuickTime recordings all count.
-- **Core Audio flaps the flag** while a device spins up (an app opening the mic
-  can produce on/off/on inside a single second). Beacon debounces — 0.75 s before
-  reporting "on", 3 s before "off" — so Home Assistant sees one clean transition
-  and switching between two mic apps doesn't produce a false "off".
+Anything else, like dictation or Voice Memos, is ignored.
+
+- **Browsers need permission.** A browser only says that it's using the mic, not
+  which tab, so Beacon reads the addresses of open tabs. macOS asks once per
+  browser; allow it under *Settings → Browser access*. Addresses are only read
+  while that browser is using the mic, and are never saved or sent.
+- **Supported browsers:** Safari (and Safari web apps), Chrome, Arc, Brave, Edge
+  and Vivaldi. Firefox has no way to read its tabs.
+- **One blind spot:** if a browser uses the mic for something else while a meeting
+  or Slack tab is open, that counts as a call. Turn Slack off in Beacon if you
+  keep it open in a tab but never take calls there.
+- **Changes are smoothed:** 0.75 s before reporting "on" and 3 s before "off", so
+  Home Assistant sees one clean change.
 
 ## The app
 
 - Menu bar only, no Dock icon (`LSUIElement`). Click the icon for the panel.
-- Status dot: 🟢 idle / 🔴 on a call / ⚪️ disabled. The menu bar icon mirrors it
-  (`mic` / `mic.fill` / `mic.slash`).
-- **Enabled** toggle pauses webhook sending without quitting. Turning it off
-  sends a final `off` so Home Assistant isn't left stuck on.
-- **Launch at login** via `SMAppService` — no separate LaunchAgent.
-- Webhook URL field, saved as you type, with a delivery status line underneath
-  so a wrong URL or a 404 is visible instead of failing silently.
-- Quitting while on a call sends a final `off` too.
+- The icon turns red during a call and dims while paused.
+- The Zoom, Slack and Meet tiles turn each one on or off.
+- Pausing sends a final `off`, and so does quitting during a call, so Home
+  Assistant isn't left stuck on.
+- **Settings** has the webhook URL, test events, browser access, open at login
+  and updates. A test event really changes your display, then your actual status
+  is sent again after 10 seconds.
 
-Beacon POSTs this to your webhook on every settled transition:
+Beacon POSTs this to your webhook on every settled change. Test events also carry
+`"test": true`.
 
 ```json
 { "state": "on", "timestamp": "2026-09-03T00:38:30Z" }
@@ -51,14 +62,14 @@ Beacon POSTs this to your webhook on every settled transition:
    `webhook_id` from `beacon_on_air_CHANGE_ME` to something only you know** — the
    webhook ID is the only secret protecting the endpoint.
 
-3. **Point Beacon at it.** Paste this into Beacon's URL field, substituting your
-   webhook ID:
+3. **Point Beacon at it.** Paste this into the webhook URL field in Beacon's
+   Settings, substituting your webhook ID, and click **Save**:
 
    ```
    http://homeassistant.local:8123/api/webhook/your_webhook_id
    ```
 
-   The status line under the field turns into "Last delivered …" on success.
+   The line under the field turns into "Delivered at …" on success.
    The automation ships with `local_only: true`, so the Mac must be on the same
    network as HA — set it to `false` if you're going over Nabu Casa or a
    reverse proxy.
@@ -68,7 +79,7 @@ Beacon POSTs this to your webhook on every settled transition:
 
 ## Building
 
-Open `Beacon.xcodeproj` and run. Requires macOS 14+. Sparkle is pulled in via
+Open `Beacon.xcodeproj` and run. Requires macOS 14.2+. Sparkle is pulled in via
 Swift Package Manager and resolves automatically.
 
 > **iCloud gotcha.** This repo lives in `~/Documents`, which iCloud Drive syncs.
