@@ -7,6 +7,17 @@
     <language>en</language>
     <!-- RELEASES: release.sh inserts each new <item> directly below this line, newest first. -->
     <item>
+        <title>Version 1.5</title>
+        <sparkle:version>6</sparkle:version>
+        <sparkle:shortVersionString>1.5</sparkle:shortVersionString>
+        <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+        <pubDate>Sun, 27 Dec 2026 13:24:05 -0600</pubDate>
+        <enclosure
+            url="https://github.com/HarrisCarney/Beacon/releases/download/v1.5/Beacon-1.5.zip"
+            sparkle:edSignature="00axI5hk7ExmYcZya+eBbS0V0PT2+mNEEqOOBZiAbjx1zzXeDI6HnGD8Im5t/PSfrFeXYfDj+wwQ+bbAUB2sAA==" length="2420389"
+            type="application/octet-stream" />
+    </item>
+    <item>
         <title>Version 1.4</title>
         <sparkle:version>5</sparkle:version>
         <sparkle:shortVersionString>1.4</sparkle:shortVersionString>
